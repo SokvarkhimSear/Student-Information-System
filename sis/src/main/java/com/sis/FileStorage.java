@@ -6,8 +6,6 @@ import java.io.FileWriter;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Scanner;
 
 /**
@@ -245,19 +243,37 @@ public class FileStorage {
         return fileName;
     }
 
-    /** History report: reads transactions.csv and keeps the rows of one student. */
-    public static List<String[]> readTransactions(String studentId) {
-        List<String[]> rows = new ArrayList<>();
+    /** History report: reads transactions.csv and returns this student's rows (plain arrays). */
+    public static String[][] readTransactions(String studentId) {
         File f = new File(TRANSACTIONS);
-        if (!f.exists()) return rows;
+        if (!f.exists()) {
+            return new String[0][];
+        }
+        // pass 1: count the rows that belong to this student
+        int count = 0;
         try (Scanner in = new Scanner(f)) {
             if (in.hasNextLine()) in.nextLine();
             while (in.hasNextLine()) {
                 String line = in.nextLine().trim();
+                if (!line.isEmpty() && line.split(",")[1].equals(studentId)) {
+                    count++;
+                }
+            }
+        } catch (FileNotFoundException e) {
+            System.out.println("[File error] Cannot read " + TRANSACTIONS);
+        }
+        // pass 2: copy them into an array of the right size
+        String[][] rows = new String[count][];
+        int i = 0;
+        try (Scanner in = new Scanner(f)) {
+            if (in.hasNextLine()) in.nextLine();
+            while (in.hasNextLine() && i < count) {
+                String line = in.nextLine().trim();
                 if (line.isEmpty()) continue;
                 String[] p = line.split(",");
                 if (p[1].equals(studentId)) {
-                    rows.add(p);
+                    rows[i] = p;
+                    i++;
                 }
             }
         } catch (FileNotFoundException e) {
