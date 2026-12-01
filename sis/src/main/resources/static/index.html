@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SIS</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"Segoe UI",system-ui,sans-serif;background:#eef2f7;color:#1f2a44;padding:16px}
+.wrap{max-width:720px;margin:0 auto}
+header{background:#1f2a44;color:#fff;border-radius:14px;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+.card{background:#fff;border-radius:14px;padding:16px 18px;margin-bottom:12px;box-shadow:0 6px 18px rgba(31,42,68,.08)}
+h2{margin:6px 0 12px;font-size:18px}
+input,select{padding:8px;border:1px solid #c9d3e6;border-radius:8px;font-size:14px;margin:4px 4px 4px 0}
+input.n{width:80px}
+button{background:#3a7bd5;color:#fff;border:none;border-radius:8px;padding:9px 14px;font-size:14px;cursor:pointer;margin:4px 0}
+button.red{background:#c0392b}button:hover{filter:brightness(1.1)}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:6px;border-bottom:1px solid #eef2f7}
+.pass{color:#27ae60;font-weight:600}.fail,.warn{color:#c0392b;font-weight:600}
+#msg{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);padding:10px 18px;border-radius:10px;color:#fff;background:#27ae60}
+#msg.bad{background:#c0392b}
+.bar{height:10px;background:#eef2f7;border-radius:6px;overflow:hidden}.bar div{height:100%;background:#27ae60}
+</style></head><body><div class="wrap">
+<header><b>STUDENT INFORMATION SYSTEM</b><button id="out" class="red" hidden onclick="logout()">Logout</button></header>
+
+<div id="login" class="card">
+  <h2>Login</h2>
+  <input id="u" placeholder="Username / Student ID"><br>
+  <input id="p" type="password" placeholder="Password" onkeydown="if(event.key==='Enter')doLogin()"><br>
+  <button onclick="doLogin()">Login</button>
+</div>
+<div id="view"></div>
+<div id="msg" hidden></div>
+</div>
+<script>
+let token = null, role = null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function msg(text, bad) {
+  const m = $("msg"); m.textContent = text; m.className = bad ? "bad" : ""; m.hidden = false;
+  setTimeout(() => m.hidden = true, 2500);
+}
+
+// ONE function that talks to Java (same idea as fetch in the lab guide)
+async function api(path, method = "GET", params = {}) {
+  params.token = token || "";
+  const qs = new URLSearchParams(params).toString();
+  let url = "/api" + path, opt = { method };
+  if (method === "GET") url += "?" + qs;
+  else { opt.body = qs; opt.headers = { "Content-Type": "application/x-www-form-urlencoded" }; }
+  const res = await fetch(url, opt);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Error");   // Java said 400
+  return data;
+}
+async function run(fn) { try { await fn(); } catch (e) { msg(e.message, true); } }
+
+function doLogin() { run(async () => {
+  const d = await api("/login", "POST", { user: $("u").value.trim(), pass: $("p").value.trim() });
+  token = d.token; role = d.role;
+  $("login").hidden = true; $("out").hidden = false;
+  role === "STUDENT" ? loadStudent() : loadFaculty();
+}); }
+function logout() { run(async () => { await api("/logout", "POST"); location.reload(); }); }
+
+function passwordCard() {
+  return `<div class="card"><b>Change password</b><br>
+  <input id="op" type="password" placeholder="Current"><input id="np" type="password" placeholder="New (6+ chars)">
+  <button onclick="changePw()">Update</button></div>`;
+}
+function changePw() { run(async () => {
+  await api("/password", "POST", { oldPass: $("op").value.trim(), newPass: $("np").value.trim() });
+  msg("Password updated"); $("op").value = ""; $("np").value = "";
+}); }
+
+function reportHtml(d, canPay) {
+  if (!d.hasData) return `<div class="card">No grades yet. Please wait for your faculty.</div>`;
+  const rows = d.courses.map((c, i) => `<tr><td>${i+1}. ${esc(c.name)}</td><td>${c.grade}</td>
+    <td class="${c.status.toLowerCase()}">${c.status}</td></tr>`).join("");
+  const a = d.audit, t = d.tuition;
+  let h = `<div class="card"><h2>Courses</h2><table>${rows}</table>
+    <p><b>GPA:</b> ${d.gpa} &nbsp; <b>Attendance:</b> ${d.attendance}%
+    ${d.lowAttendance ? '<span class="warn"> Warning: below 75%</span>' : ""}</p></div>
+  <div class="card"><h2>Degree audit (${esc(d.major)})</h2>
+    <div class="bar"><div style="width:${Math.min(100, a.percent)}%"></div></div>
+    <p>${a.completed} / ${a.required} credits (${a.percent.toFixed(1)}%) · ${a.remaining} remaining<br>
+    Graduation: <b class="${a.eligible ? "pass" : "fail"}">${a.eligible ? "ELIGIBLE" : "NOT ELIGIBLE"}</b></p></div>
+  <div class="card"><h2>Tuition</h2>
+    <p>Tuition: $${t.tuition.toFixed(2)}<br>Scholarship: -$${t.discount.toFixed(2)}<br>
+    Paid: $${t.paid.toFixed(2)}<br><b>Amount due: $${t.due.toFixed(2)}</b></p>`;
+  if (canPay) h += t.due <= 0 ? `<b class="pass">PAID</b>` :
+    `<input id="amt" class="n" type="number" step="0.01" placeholder="$"><button onclick="pay()">Pay</button>`;
+  return h + `</div>`;
+}
+
+function historyHtml(h) {
+  if (!h.length) return `<div class="card"><b>Payment history</b><p>No payments yet.</p></div>`;
+  const rows = h.map(x => `<tr><td>#${x.id}</td><td>${esc(x.time)}</td><td>$${x.amount.toFixed(2)}</td><td>${esc(x.receipt)}</td></tr>`).join("");
+  return `<div class="card"><h2>Payment history</h2><table><tr><th>No.</th><th>Date</th><th>Amount</th><th>Receipt file</th></tr>${rows}</table></div>`;
+}
+
+function loadStudent() { run(async () => {
+  const d = await api("/student/me");
+  $("view").innerHTML = `<div class="card"><h2>${esc(d.name)} · ${esc(d.id)} · ${esc(d.major)}</h2>
+    <b>Announcement:</b> ${d.announcement ? esc(d.announcement) : "No announcements right now."}</div>`
+    + reportHtml(d, true) + historyHtml(await api("/student/history")) + passwordCard();
+}); }
+function pay() { run(async () => {
+  const d = await api("/student/pay", "POST", { amount: $("amt").value });
+  msg("Payment saved. Receipt: " + d.receipt); loadStudent();
+}); }
+
+function loadFaculty() { run(async () => {
+  const list = await api("/faculty/students");
+  const opts = list.map(s => `<option value="${esc(s.id)}">${esc(s.id)} · ${esc(s.name)}</option>`).join("");
+  $("view").innerHTML = `
+  <div class="card"><h2>Faculty</h2>Student <select id="sid">${opts}</select>
+    <button onclick="viewReport()">View report</button></div>
+  <div class="card"><b>Enter semester data</b> (0-100)<br>
+    <input class="n" id="g1" placeholder="C1"><input class="n" id="g2" placeholder="C2">
+    <input class="n" id="g3" placeholder="C3"><input class="n" id="g4" placeholder="C4">
+    <input class="n" id="att" placeholder="Attend %"><button onclick="saveGrades()">Save</button></div>
+  <div class="card"><b>Edit a grade</b><br>
+    <select id="ec"><option>1</option><option>2</option><option>3</option><option>4</option></select>
+    <input class="n" id="eg" placeholder="Grade"><button onclick="editGrade()">Update</button></div>
+  <div class="card"><b>Post announcement</b><br>
+    <input id="ann" style="width:70%"><button onclick="announce()">Post</button></div>
+  <div id="report"></div>` + passwordCard();
+}); }
+const sid = () => $("sid").value;
+function viewReport() { run(async () => {
+  const d = await api("/faculty/report", "GET", { id: sid() });
+  $("report").innerHTML = `<div class="card"><h2>Report: ${esc(d.name)} (${esc(d.id)})</h2></div>` + reportHtml(d, false);
+}); }
+function saveGrades() { run(async () => {
+  await api("/faculty/grades", "POST", { id: sid(), g1: $("g1").value, g2: $("g2").value,
+    g3: $("g3").value, g4: $("g4").value, attendance: $("att").value });
+  msg("Semester data saved");
+}); }
+function editGrade() { run(async () => {
+  await api("/faculty/edit", "POST", { id: sid(), course: $("ec").value, grade: $("eg").value });
+  msg("Grade updated");
+}); }
+function announce() { run(async () => {
+  await api("/faculty/announce", "POST", { text: $("ann").value });
+  msg("Announcement posted");
+}); }
+</script></body></html>
