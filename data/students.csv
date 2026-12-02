@@ -1,5 +1,5 @@
 id,name,password,major,attendance,hasData
-2026400,Student A,pass101,IT,0.0,false
+2026400,Student A,pass101,IT,99.0,true
 2026399,Student B,pass102,Law,0.0,false
 2026123,Student C,pass103,Business,0.0,false
 2026122,Student D,pass104,IT,0.0,false
