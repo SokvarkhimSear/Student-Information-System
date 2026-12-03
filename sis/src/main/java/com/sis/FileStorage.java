@@ -8,18 +8,6 @@ import java.io.PrintWriter;
 import java.time.LocalDateTime;
 import java.util.Scanner;
 
-/**
- * FILE I/O (Chapter 12). All CSV reading/writing is in this one class.
- * Save: PrintWriter. Load: Scanner(File). Errors: try/catch so nothing crashes.
- *
- * Files (in the "data" folder next to pom.xml):
- *   students.csv      id,name,password,major,attendance,hasData
- *   grades.csv        id,g1,g2,g3,g4
- *   faculty.csv       username,password
- *   announcement.csv  one line of text
- *   transactions.csv  txId,studentId,amount,time,receiptFile   (payment log)
- *   receipts/         one receipt .txt per payment
- */
 public class FileStorage {
     static final String DIR = "data";
     static final String STUDENTS = DIR + "/students.csv";
